@@ -1,9 +1,9 @@
 name: 每日股票分析
 
 on:
-  # 定时触发 - 每天北京时间 18:00 (UTC 10:00)
+  # 定时触发 - 工作日北京时间 18:03 (UTC 10:03)，错开整点高峰减少 GitHub Actions 调度延迟/丢弃
   schedule:
-    - cron: '0 10 * * 1-5'     # 周一到周五，UTC 10:00 = 北京时间 18:00
+    - cron: '3 10 * * 1-5'     # 周一到周五，UTC 10:03 = 北京时间 18:03（避开 :00 整点拥堵）
   
   # 手动触发
   workflow_dispatch:
@@ -510,7 +510,8 @@ jobs:
           echo "=========================================="
           echo "🚀 A股自选股智能分析系统"
           echo "=========================================="
-          echo "⏰ 时间: $(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S')"
+          echo "⏰ 北京时间: $(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S %Z') (UTC: $(date -u '+%Y-%m-%d %H:%M:%S UTC'))"
+          echo "🔔 触发方式: ${{ github.event_name }}$([ -n "${{ github.event.schedule }}" ] && echo " (cron: ${{ github.event.schedule }})" || true)"
           echo "🎯 运行模式: $MODE"
           echo "📊 自选股: $STOCK_LIST"
           echo "📝 报告类型: $REPORT_TYPE"
@@ -580,6 +581,11 @@ jobs:
           echo "  企业微信: $([ -n "$WECHAT_WEBHOOK_URL" ] && echo '✅ 已配置' || echo '⚪ 未配置')"
           echo "  钉钉: $( [ -n "$DINGTALK_WEBHOOK_URL" ] && echo '✅ 已配置' || echo '⚪ 未配置' )"
           echo "  飞书: $( ([ -n "$FEISHU_WEBHOOK_URL" ] || ([ -n "$FEISHU_APP_ID" ] && [ -n "$FEISHU_APP_SECRET" ] && [ -n "$FEISHU_CHAT_ID" ]) ) && echo '✅ 已配置' || echo '⚪ 未配置')"
+          if [ -n "$FEISHU_WEBHOOK_URL" ]; then
+            echo "    └─ 飞书模式: Webhook (签名校验: $([ -n "$FEISHU_WEBHOOK_SECRET" ] && echo '✅ 已配置' || echo '⚪ 未配置'), 关键词: $([ -n "$FEISHU_WEBHOOK_KEYWORD" ] && echo '✅ 已配置' || echo '⚪ 未配置'))"
+          elif [ -n "$FEISHU_APP_ID" ] && [ -n "$FEISHU_APP_SECRET" ] && [ -n "$FEISHU_CHAT_ID" ]; then
+            echo "    └─ 飞书模式: App Bot"
+          fi
           echo "  Telegram: $([ -n "$TELEGRAM_BOT_TOKEN" ] && echo '✅ 已配置' || echo '⚪ 未配置')"
           echo "  Discord: $([ -n "$DISCORD_WEBHOOK_URL" ] && echo '✅ 已配置' || echo '⚪ 未配置')"
           echo "  AstrBot: $([ -n "$ASTRBOT_URL" ] && echo '✅ 已配置' || echo '⚪ 未配置')"
@@ -627,7 +633,10 @@ jobs:
             echo "⚠️ 未生成报告文件"
           fi
           echo ""
-          if [ -f "logs/stock_analysis_$(date +%Y%m%d).log" ]; then
-            echo "📜 最近日志（最后 30 行）:"
-            tail -30 logs/stock_analysis_*.log 2>/dev/null || echo "无日志"
+          LATEST_LOG=$(ls -t logs/stock_analysis_[0-9]*.log 2>/dev/null | head -n 1)
+          if [ -n "$LATEST_LOG" ]; then
+            echo "📜 最近日志 ($LATEST_LOG，最后 50 行):"
+            tail -50 "$LATEST_LOG" 2>/dev/null || echo "无日志"
+          else
+            echo "⚠️ 未找到日志文件"
           fi
