@@ -2007,8 +2007,18 @@ class AkshareFetcher(BaseFetcher):
             self._set_random_user_agent()
             self._enforce_rate_limit()
 
-            # 使用 akshare 获取指数行情（新浪财经接口）
-            df = ak.stock_zh_index_spot_sina()
+            started_at = time.monotonic()
+            logger.info("[API Call] ak.stock_zh_index_spot_sina() fetching main index quotes...")
+            # 使用 akshare 获取指数行情（新浪财经接口），加子进程硬超时避免海外节点分页卡死
+            df = _akshare_call_with_timeout(
+                ak.stock_zh_index_spot_sina,
+                timeout=self._market_stats_call_timeout,
+                call_name="ak.stock_zh_index_spot_sina",
+            )
+            logger.info(
+                "[API Call] ak.stock_zh_index_spot_sina() completed in %.2fs",
+                time.monotonic() - started_at,
+            )
 
             results = []
             if df is not None and not df.empty:
@@ -2047,6 +2057,9 @@ class AkshareFetcher(BaseFetcher):
                         })
             return results
 
+        except TimeoutError as e:
+            logger.warning(f"[Akshare] Main index quotes timed out: {e}")
+            return None
         except Exception as e:
             logger.error(f"[Akshare] Failed to fetch main index quotes: {e}")
             return None
@@ -2274,12 +2287,18 @@ class AkshareFetcher(BaseFetcher):
             self._enforce_rate_limit()
 
             logger.info("[API Call] ak.stock_board_industry_name_em() fetching sector rankings...")
-            df = ak.stock_board_industry_name_em()
+            df = _akshare_call_with_timeout(
+                ak.stock_board_industry_name_em,
+                timeout=self._market_stats_call_timeout,
+                call_name="ak.stock_board_industry_name_em",
+            )
             if df is not None and not df.empty:
                 change_col = '涨跌幅'
                 name = '板块名称'
                 return _get_rank_top_n(df, change_col, name, n)
             
+        except TimeoutError as e:
+            logger.warning(f"[Akshare] Eastmoney sector rankings timed out: {e}, trying Sina")
         except Exception as e:
             logger.warning(f"[Akshare] Eastmoney sector rankings failed: {e}, trying Sina")
 
@@ -2289,13 +2308,21 @@ class AkshareFetcher(BaseFetcher):
             self._enforce_rate_limit()
 
             logger.info("[API Call] ak.stock_sector_spot() fetching sector rankings (Sina)...")
-            df = ak.stock_sector_spot(indicator='行业')
+            df = _akshare_call_with_timeout(
+                ak.stock_sector_spot,
+                timeout=self._market_stats_call_timeout,
+                call_name="ak.stock_sector_spot",
+                indicator='行业',
+            )
             if df is None or df.empty:
                 return None
             change_col = '涨跌幅'
             name = '板块'
             return _get_rank_top_n(df, change_col, name, n)
         
+        except TimeoutError as e:
+            logger.warning(f"[Akshare] Sina sector rankings timed out: {e}")
+            return None
         except Exception as e:
             logger.error(f"[Akshare] Sina sector rankings also failed: {e}")
             return None
@@ -2309,7 +2336,11 @@ class AkshareFetcher(BaseFetcher):
             self._enforce_rate_limit()
 
             logger.info("[API Call] ak.stock_board_concept_name_em() fetching concept rankings...")
-            df = ak.stock_board_concept_name_em()
+            df = _akshare_call_with_timeout(
+                ak.stock_board_concept_name_em,
+                timeout=self._market_stats_call_timeout,
+                call_name="ak.stock_board_concept_name_em",
+            )
             if df is None or df.empty:
                 return None
 
