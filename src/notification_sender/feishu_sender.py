@@ -798,6 +798,18 @@ class FeishuSender:
             budget = max(min_budget, chunk_bytes * wire_budget // (largest - fixed_bytes))
         raise ValueError("单条请求的可用字节数不足以分页发送卡片")
 
+    def _sanitize_webhook_log_text(self, text: str) -> str:
+        """Redact Feishu webhook URL/token before writing error details to logs."""
+        sanitized = str(text or "")
+        if self._feishu_url:
+            sanitized = sanitized.replace(self._feishu_url, "[FEISHU_WEBHOOK_URL]")
+        sanitized = re.sub(
+            r"(/open-apis/bot/v2/hook/)[^\s\"'<>/?#]+",
+            r"\1***",
+            sanitized,
+        )
+        return sanitized
+
     def _send_feishu_message(
         self,
         content: str,
@@ -818,13 +830,20 @@ class FeishuSender:
             except (requests.exceptions.ConnectionError,
                      requests.exceptions.Timeout,
                      requests.exceptions.RequestException) as e:
-                logger.error("Feishu Webhook network request exception: %s", e)
+                logger.error(
+                    "Feishu Webhook network request exception (%s): %s",
+                    type(e).__name__,
+                    self._sanitize_webhook_log_text(str(e)),
+                )
                 return False
             if response.status_code == 200:
                 try:
                     result = response.json()
                 except (ValueError, AttributeError):
-                    logger.error("Feishu Webhook returned non-JSON response: %s", response.text[:200])
+                    logger.error(
+                        "Feishu Webhook returned non-JSON response: %s",
+                        self._sanitize_webhook_log_text(response.text[:200]),
+                    )
                     return False
                 if not isinstance(result, dict):
                     logger.error("Feishu Webhook returned unexpected format: %s", type(result).__name__)
@@ -839,13 +858,20 @@ class FeishuSender:
                     result.get("msg") or result.get("StatusMessage", "Unknown error"),
                 )
                 return False
-            logger.error("Feishu Webhook request failed: HTTP %d", response.status_code)
+            body_preview = self._sanitize_webhook_log_text((response.text or "").strip())[:200]
+            logger.error(
+                "Feishu Webhook request failed: HTTP %d%s",
+                response.status_code,
+                f" - {body_preview}" if body_preview else "",
+            )
             return False
 
         if card_payload is not None:
             card_payload.update(security_fields)
-            if self._webhook_payload_bytes(card_payload) <= _WEBHOOK_MAX_REQUEST_BYTES and _post_payload(card_payload):
-                return True
+            if self._webhook_payload_bytes(card_payload) <= _WEBHOOK_MAX_REQUEST_BYTES:
+                if _post_payload(card_payload):
+                    return True
+                logger.warning("Feishu Webhook interactive card send failed, falling back to plain text")
 
         text_payload = self._build_webhook_text_payload(content, security_fields)
         if self._webhook_payload_bytes(text_payload) > _WEBHOOK_MAX_REQUEST_BYTES:
